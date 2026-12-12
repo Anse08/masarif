@@ -1,762 +1,587 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const TaskMasterApp());
+void main() => runApp(const MasarifApp());
+
+// ---------- الألوان ----------
+const kBg = Color(0xFF0B1514);
+const kCard = Color(0xFF141F1E);
+const kBorder = Color(0xFF22322F);
+const kAccent = Color(0xFF3DDBA8);
+
+// ---------- النماذج ----------
+class Cat {
+  final String id, name;
+  final IconData icon;
+  final Color color;
+  const Cat(this.id, this.name, this.icon, this.color);
 }
 
-class AppTheme {
-  static const Color background = Color(0xFF0D1117);
-  static const Color surface = Color(0xFF161B22);
-  static const Color surfaceAlt = Color(0xFF21262D);
-  static const Color border = Color(0xFF30363D);
-  static const Color primary = Color(0xFF1F6FEB);
-  static const Color primaryLight = Color(0xFF58A6FF);
-  static const Color success = Color(0xFF2EA043);
-  static const Color danger = Color(0xFFCF222E);
-  static const Color warning = Color(0xFFD29922);
-  static const Color textPrimary = Color(0xFFE6EDF3);
-  static const Color textMuted = Color(0xFF8B949E);
+const cats = <Cat>[
+  Cat('coffee', 'قهوة', Icons.coffee_outlined, Color(0xFFE0A66B)),
+  Cat('food', 'أكل', Icons.restaurant, Color(0xFFF2A33A)),
+  Cat('transport', 'مواصلات', Icons.directions_bus_outlined, Color(0xFF6C9BE8)),
+  Cat('shop', 'تسوق', Icons.shopping_bag_outlined, Color(0xFFE58AB0)),
+  Cat('bills', 'فواتير', Icons.receipt_long_outlined, Color(0xFF9A86F0)),
+  Cat('health', 'صحة', Icons.local_hospital_outlined, Color(0xFFE86C6C)),
+  Cat('games', 'ألعاب', Icons.sports_esports_outlined, Color(0xFFE6C84A)),
+  Cat('phone', 'اتصالات', Icons.smartphone_outlined, Color(0xFF4CC3D9)),
+  Cat('other', 'أخرى', Icons.more_horiz, Color(0xFF9AA5A3)),
+];
 
-  static ThemeData get dark => ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: background,
-        colorScheme: 6const ColorScheme.dark(
-          primary: primary,
-          secondary: primaryLight,
-          surface: surface,
-          error: danger,
-          onPrimary: Colors.white,
-          onSurface: textPrimary,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: background,
-          elevation: 0,
-          centerTitle: true,
-          titleTextStyle: TextStyle(
-            color: textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: surfaceAlt,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: primaryLight, width: 1.5),
-          ),
-        ),
-      );
-}
+Cat catOf(String id) => cats.firstWhere((c) => c.id == id, orElse: () => cats.last);
 
-class Task {
-  final String id;
-  String title;
-  bool done;
-  final DateTime createdAt;
-
-  Task({
-    required this.id,
-    required this.title,
-    this.done = false,
-    required this.createdAt,
-  });
+class Expense {
+  final String id, cat, note;
+  final double amount;
+  final DateTime date;
+  Expense(this.id, this.cat, this.amount, this.note, this.date);
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'title': title,
-        'done': done,
-        'createdAt': createdAt.toIso8601String(),
+        'cat': cat,
+        'amount': amount,
+        'note': note,
+        'date': date.toIso8601String(),
       };
-
-  factory Task.fromJson(Map<String, dynamic> json) => Task(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        done: json['done'] as bool? ?? false,
-        createdAt: DateTime.parse(json['createdAt'] as String),
+  factory Expense.fromJson(Map<String, dynamic> j) => Expense(
+        j['id'], j['cat'], (j['amount'] as num).toDouble(), j['note'] ?? '',
+        DateTime.parse(j['date']),
       );
 }
 
-class TaskMasterApp extends StatelessWidget {
-  const TaskMasterApp({super.key});
+class Debt {
+  final String id, person, note;
+  final double amount;
+  final DateTime date;
+  final bool owedToMe; // true: لي عنده، false: عليّ له
+  bool paid;
+  Debt(this.id, this.person, this.amount, this.note, this.date, this.owedToMe,
+      {this.paid = false});
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'person': person,
+        'amount': amount,
+        'note': note,
+        'date': date.toIso8601String(),
+        'owedToMe': owedToMe,
+        'paid': paid,
+      };
+  factory Debt.fromJson(Map<String, dynamic> j) => Debt(
+        j['id'], j['person'], (j['amount'] as num).toDouble(), j['note'] ?? '',
+        DateTime.parse(j['date']), j['owedToMe'] as bool,
+        paid: j['paid'] as bool? ?? false,
+      );
+}
+
+const months = [
+  'جانفي', 'فيفري', 'مارس', 'أفريل', 'ماي', 'جوان',
+  'جويلية', 'أوت', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+];
+
+String fmt(double v) {
+  final s = v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+  final parts = s.split('.');
+  final intPart = parts[0].replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ' ');
+  return parts.length > 1 ? '$intPart.${parts[1]}' : intPart;
+}
+
+// ---------- التطبيق ----------
+class MasarifApp extends StatelessWidget {
+  const MasarifApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'masarif',
+      title: 'مصروفي',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
-      home: const TaskHomePage(),
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: kBg,
+        colorScheme: const ColorScheme.dark(primary: kAccent, surface: kCard),
+        useMaterial3: true,
+      ),
+      home: const HomePage(),
     );
   }
 }
 
-enum TaskFilter { all, active, completed }
-
-class TaskHomePage extends StatefulWidget {
-  const TaskHomePage({super.key});
-
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
   @override
-  State<TaskHomePage> createState() => _TaskHomePageState();
+  State<HomePage> createState() => _HomePageState();
 }
 
-class _TaskHomePageState extends State<TaskHomePage>
-    with SingleTickerProviderStateMixin {
-  static const String _storageKey = 'klencod_tasks_v1';
-
-  final List<Task> _tasks = [];
-  final TextEditingController _searchController = TextEditingController();
-  TaskFilter _filter = TaskFilter.all;
-  String _searchQuery = '';
-  bool _loading = true;
-  late AnimationController _fadeController;
+class _HomePageState extends State<HomePage> {
+  List<Expense> expenses = [];
+  List<Debt> debts = [];
+  DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
+  int tab = 0; // 0 مصاريف، 1 ديون
+  String? selectedCat;
 
   @override
   void initState() {
     super.initState();
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-    _loadTasks();
+    _load();
   }
 
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadTasks() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final data = prefs.getString(_storageKey);
-      if (data != null && data.isNotEmpty) {
-        final list = jsonDecode(data) as List<dynamic>;
-        _tasks.clear();
-        _tasks.addAll(list.map((e) => Task.fromJson(e as Map<String, dynamic>)));
-      }
-    } catch (_) {}
-    setState(() => _loading = false);
-    _fadeController.forward();
-  }
-
-  Future<void> _saveTasks() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final data = jsonEncode(_tasks.map((t) => t.toJson()).toList());
-      await prefs.setString(_storageKey, data);
-    } catch (_) {}
-  }
-
-  void _addTask(String title) {
-    final trimmed = title.trim();
-    if (trimmed.isEmpty) return;
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    final e = p.getString('expenses');
+    final d = p.getString('debts');
     setState(() {
-      _tasks.insert(
-        0,
-        Task(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
-          title: trimmed,
-          createdAt: DateTime.now(),
-        ),
-      );
+      if (e != null) {
+        expenses = (jsonDecode(e) as List)
+            .map((x) => Expense.fromJson(x as Map<String, dynamic>)).toList();
+      }
+      if (d != null) {
+        debts = (jsonDecode(d) as List)
+            .map((x) => Debt.fromJson(x as Map<String, dynamic>)).toList();
+      }
     });
-    _saveTasks();
-    HapticFeedback.lightImpact();
-    _showSnack('تمت إضافة المهمة', success: true);
   }
 
-  void _toggleTask(Task task) {
-    setState(() => task.done = !task.done);
-    _saveTasks();
-    HapticFeedback.selectionClick();
+  Future<void> _save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('expenses', jsonEncode(expenses.map((e) => e.toJson()).toList()));
+    await p.setString('debts', jsonEncode(debts.map((e) => e.toJson()).toList()));
   }
 
-  void _deleteTask(Task task) {
-    final index = _tasks.indexOf(task);
-    if (index == -1) return;
-    setState(() => _tasks.removeAt(index));
-    _saveTasks();
-    _showSnack(
-      'تم حذف المهمة',
-      actionLabel: 'تراجع',
-      onAction: () {
-        setState(() => _tasks.insert(index, task));
-        _saveTasks();
-      },
-    );
+  List<Expense> get monthExpenses => expenses
+      .where((e) => e.date.year == month.year && e.date.month == month.month)
+      .toList()
+    ..sort((a, b) => b.date.compareTo(a.date));
+
+  void _shiftMonth(int d) =>
+      setState(() => month = DateTime(month.year, month.month + d));
+
+  double? _parse(String s) {
+    final t = s.replaceAll('٠', '0').replaceAll('١', '1').replaceAll('٢', '2')
+        .replaceAll('٣', '3').replaceAll('٤', '4').replaceAll('٥', '5')
+        .replaceAll('٦', '6').replaceAll('٧', '7').replaceAll('٨', '8')
+        .replaceAll('٩', '9').replaceAll(',', '.').replaceAll(' ', '');
+    final v = double.tryParse(t);
+    return (v == null || v <= 0) ? null : v;
   }
 
-  void _clearCompleted() {
-    final completed = _tasks.where((t) => t.done).toList();
-    if (completed.isEmpty) {
-      _showSnack('لا توجد مهام مكتملة');
-      return;
-    }
-    showDialog(
+  Future<void> _addExpense(Cat c) async {
+    final amountCtl = TextEditingController();
+    final noteCtl = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => _buildConfirmDialog(
-        ctx,
-        title: 'حذف المهام المكتملة',
-        message: 'سيتم حذف ${completed.length} مهمة مكتملة. لا يمكن التراجع.',
-        onConfirm: () {
-          setState(() => _tasks.removeWhere((t) => t.done));
-          _saveTasks();
-          Navigator.pop(ctx);
-          _showSnack('تم حذف ${completed.length} مهمة', success: true);
-        },
-      ),
-    );
-  }
-
-  void _showSnack(String message,
-      {String? actionLabel, VoidCallback? onAction, bool success = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(
-              success ? Icons.check_circle_rounded : Icons.info_outline_rounded,
-              color: success ? AppTheme.success : AppTheme.textPrimary,
-              size: 20,
-            ),
+      isScrollControlled: true,
+      backgroundColor: kCard,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Icon(c.icon, color: c.color),
             const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(color: AppTheme.textPrimary),
-              ),
+            Text(c.name,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 16),
+          TextField(
+            controller: amountCtl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+                labelText: 'المبلغ', suffixText: 'دج', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: noteCtl,
+            decoration: const InputDecoration(
+                labelText: 'ملاحظة (اختياري)', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: kAccent,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 14)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ', style: TextStyle(fontSize: 16)),
             ),
-          ],
-        ),
-        backgroundColor: AppTheme.surfaceAlt,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-        duration: const Duration(seconds: 3),
-        action: actionLabel != null
-            ? SnackBarAction(
-                label: actionLabel,
-                textColor: AppTheme.primaryLight,
-                onPressed: onAction ?? () {},
-              )
-            : null,
+          ),
+        ]),
       ),
     );
+    if (ok != true) return;
+    final v = _parse(amountCtl.text);
+    if (v == null) return;
+    setState(() {
+      expenses.add(Expense(DateTime.now().microsecondsSinceEpoch.toString(),
+          c.id, v, noteCtl.text.trim(), DateTime.now()));
+      month = DateTime(DateTime.now().year, DateTime.now().month);
+    });
+    _save();
   }
 
-  Widget _buildConfirmDialog(
-    BuildContext ctx, {
-    required String title,
-    required String message,
-    required VoidCallback onConfirm,
-  }) {
-    return AlertDialog(
-      backgroundColor: AppTheme.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Text(title, style: const TextStyle(color: AppTheme.textPrimary)),
-      content: Text(message, style: const TextStyle(color: AppTheme.textMuted)),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('إلغاء',
-              style: TextStyle(color: AppTheme.textMuted)),
-        ),
-        TextButton(
-          onPressed: onConfirm,
-          child: const Text('تأكيد',
-              style: TextStyle(
-                  color: AppTheme.danger, fontWeight: FontWeight.bold)),
-        ),
-      ],
-    );
-  }
-
-  void _openAddDialog() {
-    final controller = TextEditingController();
-    showDialog(
+  Future<void> _addDebt() async {
+    final personCtl = TextEditingController();
+    final amountCtl = TextEditingController();
+    final noteCtl = TextEditingController();
+    bool owedToMe = true;
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Row(
-          children: const [
-            Icon(Icons.add_task_rounded, color: AppTheme.primaryLight),
-            SizedBox(width: 10),
-            Text('مهمة جديدة',
-                style: TextStyle(color: AppTheme.textPrimary)),
-          ],
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (v) {
-            _addTask(v);
-            Navigator.pop(ctx);
-          },
-          decoration: const InputDecoration(
-            hintText: 'اكتب المهمة...',
-            prefixIcon: Icon(Icons.edit_rounded),
-          ),
-          style: const TextStyle(color: AppTheme.textPrimary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء',
-                style: TextStyle(color: AppTheme.textMuted)),
-          ),
-          FilledButton(
-            onPressed: () {
-              _addTask(controller.text);
-              Navigator.pop(ctx);
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
-            child: const Text('إضافة'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<Task> get _visibleTasks {
-    Iterable<Task> result = _tasks;
-    if (_filter == TaskFilter.active) {
-      result = result.where((t) => !t.done);
-    } else if (_filter == TaskFilter.completed) {
-      result = result.where((t) => t.done);
-    }
-    if (_searchQuery.isNotEmpty) {
-      final q = _searchQuery.toLowerCase();
-      result = result.where((t) => t.title.toLowerCase().contains(q));
-    }
-    return result.toList();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(color: AppTheme.primaryLight),
-        ),
-      );
-    }
-
-    final visible = _visibleTasks;
-    final total = _tasks.length;
-    final completed = _tasks.where((t) => t.done).length;
-    final active = total - completed;
-    final progress = total == 0 ? 0.0 : completed / total;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('masarif'),
-        actions: [
-          if (completed > 0)
-            IconButton(
-              tooltip: 'حذف المكتملة',
-              icon: const Icon(Icons.delete_sweep_rounded),
-              onPressed: _clearCompleted,
-            ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openAddDialog,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('مهمة جديدة',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
-      body: Column(
-        children: [
-          _buildHeader(total, completed, active, progress),
-          _buildSearchBar(),
-          _buildFilters(total, active, completed),
-          Expanded(
-            child: visible.isEmpty
-                ? _buildEmptyState()
-                : _buildTaskList(visible),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(int total, int completed, int active, double progress) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1F6FEB), Color(0xFF0D419D)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: AppTheme.primary.withOpacity(0.3),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.task_alt_rounded,
-                    color: Colors.white, size: 28),
-                const SizedBox(width: 10),
-                Text(
-                  total == 0 ? 'لا توجد مهام بعد' : 'مهامك',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+      isScrollControlled: true,
+      backgroundColor: kCard,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('له عندي')),
+                ButtonSegment(value: false, label: Text('لي عنده')),
               ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _statChip('الإجمالي', total, Colors.white),
-                _statChip('نشطة', active, AppTheme.warning),
-                _statChip('مكتملة', completed, AppTheme.success),
-              ],
+              selected: {!owedToMe},
+              onSelectionChanged: (s) => setS(() => owedToMe = !s.first),
             ),
             const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: progress),
-                duration: const Duration(milliseconds: 600),
-                builder: (_, value, __) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 8,
-                  backgroundColor: Colors.white24,
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(Colors.white),
-                ),
+            TextField(
+              controller: personCtl,
+              decoration: const InputDecoration(
+                  labelText: 'الاسم', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: amountCtl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                  labelText: 'المبلغ', suffixText: 'دج', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteCtl,
+              decoration: const InputDecoration(
+                  labelText: 'ملاحظة (اختياري)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kAccent,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14)),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حفظ', style: TextStyle(fontSize: 16)),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              '${(progress * 100).toStringAsFixed(0)}% إنجاز',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-          ],
+          ]),
         ),
+      ),
+    );
+    if (ok != true) return;
+    final v = _parse(amountCtl.text);
+    if (v == null || personCtl.text.trim().isEmpty) return;
+    setState(() {
+      debts.add(Debt(DateTime.now().microsecondsSinceEpoch.toString(),
+          personCtl.text.trim(), v, noteCtl.text.trim(), DateTime.now(), owedToMe));
+    });
+    _save();
+  }
+
+  // ---------- الواجهة ----------
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+              children: [
+                const Text('مصروفي',
+                    style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                const Text('دفتر المصاريف والديون بالدينار الجزائري',
+                    style: TextStyle(color: Colors.white54, fontSize: 15)),
+                const SizedBox(height: 20),
+                _tabs(),
+                const SizedBox(height: 20),
+                if (tab == 0) ..._expensesView() else ..._debtsView(),
+              ],
+            ),
+          ),
+        ]),
       ),
     );
   }
 
-  Widget _statChip(String label, int value, Color color) {
+  Widget _tabs() {
+    Widget item(String t, int i) => Expanded(
+          child: GestureDetector(
+            onTap: () => setState(() => tab = i),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                color: tab == i ? kBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              alignment: Alignment.center,
+              child: Text(t,
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: tab == i ? Colors.white : Colors.white54)),
+            ),
+          ),
+        );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(10),
+        color: kCard,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: kBorder),
       ),
-      child: Column(
-        children: [
-          Text(
-            '$value',
-            style: TextStyle(
-              color: color,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
-          ),
-        ],
-      ),
+      child: Row(children: [item('المصاريف', 0), item('الديون', 1)]),
     );
   }
 
-  Widget _buildSearchBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: TextField(
-        controller: _searchController,
-        onChanged: (v) => setState(() => _searchQuery = v),
-        style: const TextStyle(color: AppTheme.textPrimary),
-        decoration: InputDecoration(
-          hintText: 'بحث في المهام...',
-          prefixIcon: const Icon(Icons.search_rounded,
-              color: AppTheme.textMuted),
-          suffixIcon: _searchQuery.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.clear_rounded,
-                      color: AppTheme.textMuted),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchQuery = '');
-                  },
-                )
-              : null,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilters(int total, int active, int completed) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          _filterChip('الكل', TaskFilter.all, total),
-          const SizedBox(width: 8),
-          _filterChip('نشطة', TaskFilter.active, active),
-          const SizedBox(width: 8),
-          _filterChip('مكتملة', TaskFilter.completed, completed),
-        ],
-      ),
-    );
-  }
-
-  Widget _filterChip(String label, TaskFilter filter, int count) {
-    final selected = _filter == filter;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _filter = filter),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? AppTheme.primary : AppTheme.surfaceAlt,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppTheme.primaryLight : AppTheme.border,
-            ),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '$count',
-                style: TextStyle(
-                  color: selected ? Colors.white : AppTheme.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? Colors.white70 : AppTheme.textMuted,
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTaskList(List<Task> visible) {
-    return FadeTransition(
-      opacity: _fadeController,
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 100),
-        itemCount: visible.length,
-        itemBuilder: (context, index) {
-          final task = visible[index];
-          return _buildTaskItem(task);
-        },
-      ),
-    );
-  }
-
-  Widget _buildTaskItem(Task task) {
-    return Dismissible(
-      key: ValueKey(task.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          color: AppTheme.danger,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        alignment: Alignment.centerRight,
-        child: const Icon(Icons.delete_rounded,
-            color: Colors.white, size: 26),
-      ),
-      confirmDismiss: (_) async {
-        _deleteTask(task);
-        return false;
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: task.done
-                ? AppTheme.success.withOpacity(0.4)
-                : AppTheme.border,
-          ),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => _toggleTask(task),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: task.done
-                          ? AppTheme.success
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: task.done
-                            ? AppTheme.success
-                            : AppTheme.textMuted,
-                        width: 2,
-                      ),
-                    ),
-                    child: task.done
-                        ? const Icon(Icons.check_rounded,
-                            color: Colors.white, size: 18)
-                        : null,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          task.title,
-                          style: TextStyle(
-                            color: task.done
-                                ? AppTheme.textMuted
-                                : AppTheme.textPrimary,
-                            fontSize: 15,
-                            decoration: task.done
-                                ? TextDecoration.lineThrough
-                                : null,
-                            decorationColor: AppTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _formatDate(task.createdAt),
-                          style: const TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'حذف',
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        color: AppTheme.textMuted),
-                    onPressed: () => _deleteTask(task),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date) {
+  List<Widget> _expensesView() {
+    final list = monthExpenses;
+    final total = list.fold<double>(0, (s, e) => s + e.amount);
     final now = DateTime.now();
-    final diff = now.difference(date);
-    if (diff.inMinutes < 1) return 'الآن';
-    if (diff.inHours < 1) return 'منذ ${diff.inMinutes} دقيقة';
-    if (diff.inDays < 1) return 'منذ ${diff.inHours} ساعة';
-    if (diff.inDays == 1) return 'أمس';
-    return 'منذ ${diff.inDays} يوم';
+    final today = list
+        .where((e) => e.date.year == now.year && e.date.month == now.month && e.date.day == now.day)
+        .fold<double>(0, (s, e) => s + e.amount);
+    final isCurrent = month.year == now.year && month.month == now.month;
+    final days = isCurrent ? now.day : DateUtils.getDaysInMonth(month.year, month.month);
+    final avg = total / days;
+    final maxE = list.isEmpty ? 0.0 : list.map((e) => e.amount).reduce((a, b) => a > b ? a : b);
+
+    return [
+      Row(children: [
+        _circleBtn(Icons.chevron_right, () => _shiftMonth(-1)),
+        const SizedBox(width: 12),
+        _circleBtn(Icons.chevron_left, () => _shiftMonth(1)),
+        const Spacer(),
+        Text('أنفقتُ في ${months[month.month - 1]} ${month.year}',
+            style: const TextStyle(fontSize: 18, color: Colors.white70)),
+      ]),
+      const SizedBox(height: 24),
+      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        Text(fmt(total),
+            style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w800, height: 1)),
+        const SizedBox(width: 8),
+        const Text('دج', style: TextStyle(fontSize: 22, color: Colors.white54)),
+      ]),
+      const SizedBox(height: 8),
+      Text('اليوم: ${fmt(today)} دج',
+          style: const TextStyle(fontSize: 17, color: Colors.white54)),
+      const SizedBox(height: 18),
+      const Divider(color: kBorder),
+      const SizedBox(height: 12),
+      Row(children: [
+        _stat('المتوسط اليومي', '${fmt(avg)} دج'),
+        _stat('أعلى مصروف', '${fmt(maxE)} دج'),
+        _stat('العمليات', '${list.length}'),
+      ]),
+      const SizedBox(height: 28),
+      const Text('ماذا صرفت؟',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 14),
+      GridView.count(
+        crossAxisCount: 3,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 1.25,
+        children: cats.map(_catTile).toList(),
+      ),
+      const SizedBox(height: 28),
+      if (list.isNotEmpty)
+        const Text('آخر العمليات',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      ...list.map(_expenseRow),
+    ];
   }
 
-  Widget _buildEmptyState() {
-    final String message;
-    final IconData icon;
-    if (_searchQuery.isNotEmpty) {
-      message = 'لا توجد نتائج للبحث';
-      icon = Icons.search_off_rounded;
-    } else if (_filter == TaskFilter.completed) {
-      message = 'لا توجد مهام مكتملة بعد';
-      icon = Icons.check_circle_outline_rounded;
-    } else if (_filter == TaskFilter.active) {
-      message = 'كل المهام مكتملة!';
-      icon = Icons.celebration_rounded;
-    } else {
-      message = 'ابدأ بإضافة مهمتك الأولى';
-      icon = Icons.playlist_add_rounded;
-    }
+  Widget _circleBtn(IconData i, VoidCallback f) => InkWell(
+        onTap: f,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle, border: Border.all(color: kBorder)),
+          child: Icon(i),
+        ),
+      );
 
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+  Widget _stat(String label, String value) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(color: Colors.white54, fontSize: 14)),
+            const SizedBox(height: 6),
+            Text(value,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          ]),
+        ),
+      );
+
+  Widget _catTile(Cat c) {
+    final sel = selectedCat == c.id;
+    return GestureDetector(
+      onTap: () {
+        setState(() => selectedCat = c.id);
+        _addExpense(c);
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: sel ? const Color(0xFF173029) : kCard,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: sel ? kAccent : kBorder, width: sel ? 2 : 1),
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Container(
-            padding: const EdgeInsets.all(24),
+            width: 52,
+            height: 52,
             decoration: BoxDecoration(
-              color: AppTheme.surfaceAlt,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppTheme.border),
-            ),
-            child: Icon(icon, size: 56, color: AppTheme.primaryLight),
+                color: c.color.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(16)),
+            child: Icon(c.icon, color: c.color),
           ),
-          const SizedBox(height: 20),
-          Text(
-            message,
-            style: const TextStyle(
-              color: AppTheme.textMuted,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'استخدم الزر أدناه للبدء',
-            style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
-          ),
-        ],
+          const SizedBox(height: 8),
+          Text(c.name, style: const TextStyle(fontSize: 16)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _expenseRow(Expense e) {
+    final c = catOf(e.cat);
+    return Dismissible(
+      key: ValueKey(e.id),
+      direction: DismissDirection.horizontal,
+      background: Container(color: Colors.red.withOpacity(0.4)),
+      onDismissed: (_) {
+        setState(() => expenses.removeWhere((x) => x.id == e.id));
+        _save();
+      },
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+              color: c.color.withOpacity(0.18),
+              borderRadius: BorderRadius.circular(14)),
+          child: Icon(c.icon, color: c.color, size: 22),
+        ),
+        title: Text(e.note.isEmpty ? c.name : '${c.name} • ${e.note}'),
+        subtitle: Text('${e.date.day} ${months[e.date.month - 1]}',
+            style: const TextStyle(color: Colors.white38)),
+        trailing: Text('${fmt(e.amount)} دج',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  List<Widget> _debtsView() {
+    final open = debts.where((d) => !d.paid);
+    final forMe = open.where((d) => d.owedToMe).fold<double>(0, (s, d) => s + d.amount);
+    final onMe = open.where((d) => !d.owedToMe).fold<double>(0, (s, d) => s + d.amount);
+    return [
+      Row(children: [
+        Expanded(child: _debtSummary('لي عند الناس', forMe, kAccent)),
+        const SizedBox(width: 12),
+        Expanded(child: _debtSummary('عليّ للناس', onMe, const Color(0xFFE86C6C))),
+      ]),
+      const SizedBox(height: 18),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: kAccent,
+              foregroundColor: Colors.black,
+              padding: const EdgeInsets.symmetric(vertical: 14)),
+          onPressed: _addDebt,
+          icon: const Icon(Icons.add),
+          label: const Text('إضافة دين', style: TextStyle(fontSize: 16)),
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (debts.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(
+              child: Text('لا توجد ديون مسجلة',
+                  style: TextStyle(color: Colors.white38))),
+        ),
+      ...debts.reversed.map(_debtRow),
+    ];
+  }
+
+  Widget _debtSummary(String label, double v, Color color) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: kCard,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBorder)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: Colors.white54)),
+          const SizedBox(height: 8),
+          Text('${fmt(v)} دج',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
+        ]),
+      );
+
+  Widget _debtRow(Debt d) {
+    final color = d.owedToMe ? kAccent : const Color(0xFFE86C6C);
+    return Dismissible(
+      key: ValueKey(d.id),
+      onDismissed: (_) {
+        setState(() => debts.removeWhere((x) => x.id == d.id));
+        _save();
+      },
+      background: Container(color: Colors.red.withOpacity(0.4)),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Checkbox(
+          value: d.paid,
+          activeColor: kAccent,
+          onChanged: (v) {
+            setState(() => d.paid = v ?? false);
+            _save();
+          },
+        ),
+        title: Text(d.person,
+            style: TextStyle(
+                decoration: d.paid ? TextDecoration.lineThrough : null)),
+        subtitle: Text(
+            '${d.owedToMe ? 'لي عنده' : 'عليّ له'}${d.note.isEmpty ? '' : ' • ${d.note}'}',
+            style: const TextStyle(color: Colors.white38)),
+        trailing: Text('${fmt(d.amount)} دج',
+            style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: d.paid ? Colors.white38 : color)),
       ),
     );
   }
