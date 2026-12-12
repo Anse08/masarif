@@ -25,7 +25,7 @@ class AppTheme {
         useMaterial3: true,
         brightness: Brightness.dark,
         scaffoldBackgroundColor: background,
-        colorScheme: const ColorScheme.dark(
+        colorScheme: 6const ColorScheme.dark(
           primary: primary,
           secondary: primaryLight,
           surface: surface,
